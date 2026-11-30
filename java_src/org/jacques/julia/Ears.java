@@ -10,6 +10,12 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import com.k2fsa.sherpa.onnx.KeywordSpotter;
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig;
+import com.k2fsa.sherpa.onnx.LibraryLoader;
+import com.k2fsa.sherpa.onnx.OnlineModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineStream;
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
 
 /* Oreilles de Niko : le micro tourne en continu, un détecteur de voix (volume) découpe les phrases.
    Chaque phrase est nettoyée (filtre passe-haut + gain qui ramène la voix à un niveau normal), écrite dans
@@ -45,6 +51,89 @@ public class Ears {
     private static volatile int segs = 0;
     private static String dir = "";
     private static String infoTxt = "";
+
+    /* ---- mot de reveil (sherpa-onnx KeywordSpotter) : optionnel, inactif tant que kwsLoad n'a pas reussi ---- */
+    private static final int WAKE_BACK_MS = 500;     /* la detection arrive apres la fin du mot : on recule pour ne pas couper la commande */
+    private static volatile KeywordSpotter kws = null;
+    private static OnlineStream kwsSt = null;
+    private static final float[] kwsBuf = new float[FRAME];
+    private static volatile long wakeMs = -1;        /* position (ms) du mot de reveil dans la phrase en cours, -1 si pas entendu */
+    private static volatile int kwsHits = 0;
+    private static volatile String kwsTxt = "inactif";
+
+    private static String kwsPick(File d, String prefix, boolean preferInt8) {
+        File[] fs = d.listFiles();
+        if (fs == null) return null;
+        String best = null;
+        int bs = -1;
+        for (File f : fs) {
+            String n = f.getName();
+            if (!n.startsWith(prefix) || !n.endsWith(".onnx")) continue;
+            boolean i8 = n.contains(".int8.");
+            int sc = (i8 == preferInt8) ? 2 : 1;
+            if (sc > bs) { bs = sc; best = f.getAbsolutePath(); }
+        }
+        return best;
+    }
+
+    /* d : dossier du modele de mot-cle (encoder/decoder/joiner .onnx, tokens.txt, keywords.txt) */
+    public static synchronized String kwsLoad(String d) {
+        if (kws != null) return "ok";
+        try {
+            LibraryLoader.setAutoLoadEnabled(false);
+            try { System.loadLibrary("onnxruntime"); } catch (Throwable e) { }
+            System.loadLibrary("sherpa-onnx-jni");
+            File dd = new File(d);
+            String enc = kwsPick(dd, "encoder", true);
+            String dec = kwsPick(dd, "decoder", false);
+            String joi = kwsPick(dd, "joiner", false);
+            File tok = new File(dd, "tokens.txt");
+            File kw = new File(dd, "keywords.txt");
+            if (enc == null || dec == null || joi == null || !tok.exists() || !kw.exists()) {
+                kwsTxt = "fichiers manquants";
+                return "erreur fichiers du mot-cle manquants dans " + d;
+            }
+            OnlineTransducerModelConfig tr = OnlineTransducerModelConfig.builder()
+                .setEncoder(enc).setDecoder(dec).setJoiner(joi).build();
+            OnlineModelConfig mc = OnlineModelConfig.builder()
+                .setTransducer(tr).setTokens(tok.getAbsolutePath()).setNumThreads(1).setDebug(false).build();
+            KeywordSpotterConfig cfg = KeywordSpotterConfig.builder()
+                .setOnlineModelConfig(mc).setKeywordsFile(kw.getAbsolutePath()).build();
+            KeywordSpotter k = new KeywordSpotter(cfg);
+            kwsSt = k.createStream();
+            kws = k;
+            kwsTxt = "actif";
+            return "ok";
+        } catch (Throwable e) {
+            kwsTxt = "erreur " + e;
+            return "erreur " + e;
+        }
+    }
+
+    /* appele pour chaque trame de micro (hors silence force) ; note ou "Niko" tombe dans la phrase en cours */
+    private static void kwsFeed(short[] b, int n) {
+        KeywordSpotter k = kws;
+        OnlineStream s = kwsSt;
+        if (k == null || s == null) return;
+        try {
+            for (int i = 0; i < n; i++) kwsBuf[i] = b[i] / 32768f;
+            float[] f = (n == kwsBuf.length) ? kwsBuf : Arrays.copyOf(kwsBuf, n);
+            s.acceptWaveform(f, RATE);
+            while (k.isReady(s)) k.decode(s);
+            String w = k.getResult(s).getKeyword();
+            if (w != null && w.length() > 0) {
+                k.reset(s);
+                if (inSeg) {
+                    wakeMs = Math.max(0L, segN * 1000L / RATE - WAKE_BACK_MS);
+                    kwsHits++;
+                }
+            }
+        } catch (Throwable e) {
+            kwsTxt = "erreur " + e;
+        }
+    }
+
+    public static String kwsInfo() { return kwsTxt + " | declenchements " + kwsHits; }
 
     private static void add(short[] b, int n) {
         if (!inSeg && segN + n > PRE) {
@@ -182,6 +271,7 @@ public class Ears {
                                 continue;
                             }
 
+                            kwsFeed(b, n);
                             float thrStart = Math.max(0.007f, noise * 3.0f);
                             float thrStay = Math.max(0.005f, noise * 2.0f);
                             noiseEst = nraw;
@@ -199,7 +289,14 @@ public class Ears {
                                     boolean keep = voiced >= MIN_VOICED;
                                     String wp = keep ? dump() : null;
                                     inSeg = false; segN = 0; loud = 0; quiet = 0; voiced = 0;
-                                    if (wp != null) { segs++; push("W", wp); }
+                                    if (wp != null) {
+                                        long wm = wakeMs;
+                                        if (wm >= 0 && wp.endsWith("}")) {
+                                            wp = wp.substring(0, wp.length() - 1) + ",\"wake\":1,\"wms\":" + wm + "}";
+                                        }
+                                        segs++; push("W", wp);
+                                    }
+                                    wakeMs = -1;
                                 }
                             }
                         }

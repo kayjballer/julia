@@ -382,6 +382,81 @@ except Exception:
     AsrJ = None
 
 
+# ---------------- Voix sherpa-onnx (Piper) et mot-cle (KWS) : optionnels, repli sur l'existant ----------------
+try:
+    Voix = autoclass('org.jacques.julia.Voix')
+except Exception:
+    Voix = None
+    w('service_err.txt', 'Voix: ' + traceback.format_exc()[-200:])
+
+VOIX_DIR = os.path.join(DATA, 'models', 'voix-fr')
+VOIX_SRC = '/sdcard/Niko/voix'
+VOIX = {'ok': False, 'busy': False}
+KWS_DIR = os.path.join(DATA, 'models', 'kws')
+KWS_SRC = '/sdcard/Niko/kws'
+
+
+def find_dir(root, marker):
+    """Dossier (root ou sous-dossier proche) qui contient le fichier marker, ou None."""
+    try:
+        for base, dirs, files in os.walk(root):
+            if marker in files:
+                return base
+            if base[len(root):].count(os.sep) >= 2:
+                dirs[:] = []
+    except Exception:
+        pass
+    return None
+
+
+def copy_dir(src, dst):
+    import shutil
+    part = dst + '.part'
+    shutil.rmtree(part, ignore_errors=True)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copytree(src, part)
+    shutil.rmtree(dst, ignore_errors=True)
+    os.rename(part, dst)
+
+
+def voix_prepare():
+    if VOIX['busy']:
+        return
+    VOIX['busy'] = True
+    try:
+        if Voix is None:
+            log('voix: classe Voix absente (voix Android conservee)')
+            return
+        if not os.path.isfile(os.path.join(VOIX_DIR, 'tokens.txt')):
+            src = find_dir(VOIX_SRC, 'tokens.txt')
+            if not src:
+                log('voix: pas de modele dans ' + VOIX_SRC + ' (voix Android conservee)')
+                return
+            log('voix: copie du modele depuis ' + src)
+            copy_dir(src, VOIX_DIR)
+        res = str(Voix.load(VOIX_DIR))
+        VOIX['ok'] = (res == 'ok')
+        log('voix: ' + res)
+    except Exception:
+        log('voix: ' + traceback.format_exc()[-200:])
+    finally:
+        VOIX['busy'] = False
+
+
+def kws_prepare():
+    try:
+        if not os.path.isfile(os.path.join(KWS_DIR, 'keywords.txt')):
+            src = find_dir(KWS_SRC, 'keywords.txt')
+            if not src:
+                log('kws: pas de modele dans ' + KWS_SRC + ' (on reste sur Vosk pour le nom)')
+                return
+            log('kws: copie du modele depuis ' + src)
+            copy_dir(src, KWS_DIR)
+        log('kws: ' + str(Ears.kwsLoad(KWS_DIR)))
+    except Exception:
+        log('kws: ' + traceback.format_exc()[-200:])
+
+
 def asr_have():
     try:
         fs = os.listdir(ASR_DIR)
@@ -816,7 +891,10 @@ def handle_inner(info):
             cmd = cmd if called else text
         else:
             # passe rapide : le nom de Niko est-il dit au debut ? Sinon on ne transcrit pas le reste (gain de temps)
-            g = vosk_gate(path)
+            if info.get('wake'):
+                g = (True, int(info.get('wms', -1)), 0, 0, '(mot-cle sherpa)')
+            else:
+                g = vosk_gate(path)
             if g is None:
                 log('  oreille Vosk indisponible')
                 push_state(phase='veille', awake=awake(), force=True)
@@ -945,6 +1023,8 @@ def main():
     threading.Thread(target=guard, daemon=True).start()
     threading.Thread(target=vosk_prepare, daemon=True).start()
     threading.Thread(target=asr_prepare, daemon=True).start()
+    threading.Thread(target=voix_prepare, daemon=True).start()
+    threading.Thread(target=kws_prepare, daemon=True).start()
     threading.Thread(target=kb_index, daemon=True).start()
     started = False
     last_chk = 0.0
@@ -1010,6 +1090,59 @@ def main():
         except Exception:
             w('service_err.txt', traceback.format_exc()[-300:])
             time.sleep(1)
+
+
+# ---------------- Voix Piper : prend le relais de la voix Android quand elle est prete ----------------
+_say_android, _stop_android, _busy_android = say, tts_stop, tts_busy
+_vset_android, _wait_android = voice_set, tts_wait
+
+
+def say(text):
+    text = clean_tts(text)
+    if text and VOIX['ok']:
+        try:
+            Voix.speak(text)
+            return
+        except Exception:
+            log('voix speak: ' + traceback.format_exc()[-200:])
+    _say_android(text)
+
+
+def tts_stop():
+    if VOIX['ok']:
+        try:
+            Voix.stop()
+        except Exception:
+            pass
+    _stop_android()
+
+
+def tts_busy():
+    if VOIX['ok']:
+        try:
+            if Voix.busy():
+                return True
+        except Exception:
+            pass
+    return _busy_android()
+
+
+def voice_set(p, v):
+    if VOIX['ok']:
+        try:
+            Voix.setSpeed(float(v))
+        except Exception:
+            pass
+    _vset_android(p, v)
+
+
+def tts_wait():
+    _wait_android()
+    if VOIX['ok']:
+        try:
+            log('voix: ' + str(Voix.stats()))
+        except Exception:
+            pass
 
 
 main()
