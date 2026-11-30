@@ -749,7 +749,7 @@ def warmup():
         return
     try:
         t0 = time.time()
-        msgs = [{'role': 'system', 'content': system_prompt() + " Si tu n'es pas sûr d'un fait (date, nom, chiffre), dis que tu ne sais pas au lieu d'inventer."}, {'role': 'user', 'content': 'Salut'}]
+        msgs = [{'role': 'system', 'content': system_prompt() + ""}, {'role': 'user', 'content': 'Salut'}]
         body = json.dumps({'messages': msgs, 'max_tokens': 1, 'cache_prompt': True}).encode()
         urllib.request.urlopen(urllib.request.Request(LLM_URL, data=body, headers={'Content-Type': 'application/json'}), timeout=300).read()
         log('llm: prechauffage %.1f s' % (time.time() - t0))
@@ -758,7 +758,7 @@ def warmup():
 
 
 def ask(text):
-    msgs = [{'role': 'system', 'content': system_prompt() + " Si tu n'es pas sûr d'un fait (date, nom, chiffre), dis que tu ne sais pas au lieu d'inventer."}] + HIST[-4:] + [{'role': 'user', 'content': with_ctx(text)}]
+    msgs = [{'role': 'system', 'content': system_prompt() + ""}] + HIST[-4:] + [{'role': 'user', 'content': with_ctx(text)}]
     body = json.dumps({'messages': msgs, 'max_tokens': MAX_TOKENS, 'temperature': 0.4, 'top_p': 0.85, 'top_k': 30,
                        'stream': True, 'cache_prompt': True}).encode()
     req = urllib.request.Request(LLM_URL, data=body, headers={'Content-Type': 'application/json'})
@@ -1019,7 +1019,10 @@ def main():
     log('service Niko demarre')
     exit_reasons()
     threading.Thread(target=beat, daemon=True).start()
-    tts_make()
+    if SW['parole']:
+        tts_make()
+    else:
+        TTS['ready'] = True
     threading.Thread(target=guard, daemon=True).start()
     if SW['vosk']: threading.Thread(target=vosk_prepare, daemon=True).start()
     if SW['asr']: threading.Thread(target=asr_prepare, daemon=True).start()
@@ -1093,7 +1096,7 @@ def main():
 
 
 # ---------------- Interrupteurs de modeles : /sdcard/Niko/modeles.txt (une ligne par modele, ex. asr=0) ----------------
-SW = {'micro': True, 'vosk': True, 'asr': True, 'voix': True, 'kws': True}
+SW = {'micro': True, 'vosk': True, 'asr': True, 'voix': True, 'kws': True, 'parole': True}
 
 
 def lire_interrupteurs(chemin='/sdcard/Niko/modeles.txt'):
@@ -1164,6 +1167,38 @@ def tts_wait():
             log('voix: ' + str(Voix.stats()))
         except Exception:
             pass
+
+
+# ---------------- Mode texte : parole=0 coupe toute la voix (Android et Piper) et raccourcit le prompt ----------------
+_say_parole, _busy_parole, _wait_parole, _prompt_orale = say, tts_busy, tts_wait, system_prompt
+_SUFFIXE_SUR = " Si tu n'es pas sûr d'un fait (date, nom, chiffre), dis que tu ne sais pas au lieu d'inventer."
+
+
+def say(text):
+    if SW['parole']:
+        _say_parole(text)
+
+
+def tts_busy():
+    return _busy_parole() if SW['parole'] else False
+
+
+def tts_wait():
+    if SW['parole']:
+        _wait_parole()
+
+
+def system_prompt():
+    if SW['parole']:
+        return _prompt_orale() + _SUFFIXE_SUR
+    jours = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']
+    mois = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre',
+            'novembre', 'décembre']
+    d = time.localtime()
+    return ("Tu es Niko, assistant local sur un téléphone. Réponds en français, direct et naturel, "
+            "en 1 à 3 phrases, sans markdown. Si tu n'es pas sûr d'un fait, dis-le. "
+            "Date : %s %d %s %d, %s." % (jours[d.tm_wday], d.tm_mday, mois[d.tm_mon - 1], d.tm_year,
+                                         time.strftime('%H:%M', d)))
 
 
 main()
