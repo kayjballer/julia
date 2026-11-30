@@ -135,7 +135,7 @@ def guard():
                         G['th'] = threading.Thread(target=brain.ensure, daemon=True)
                         G['th'].start()
                 else:
-                    if VOSK['ok']:
+                    if VOSK['ok'] or not SW['vosk']:
                         G['ready'], G['status'] = True, 'pret'
                     else:
                         G['ready'], G['status'] = False, "chargement de l'oreille (Vosk)"
@@ -1021,10 +1021,10 @@ def main():
     threading.Thread(target=beat, daemon=True).start()
     tts_make()
     threading.Thread(target=guard, daemon=True).start()
-    threading.Thread(target=vosk_prepare, daemon=True).start()
-    threading.Thread(target=asr_prepare, daemon=True).start()
-    threading.Thread(target=voix_prepare, daemon=True).start()
-    threading.Thread(target=kws_prepare, daemon=True).start()
+    if SW['vosk']: threading.Thread(target=vosk_prepare, daemon=True).start()
+    if SW['asr']: threading.Thread(target=asr_prepare, daemon=True).start()
+    if SW['voix']: threading.Thread(target=voix_prepare, daemon=True).start()
+    if SW['kws']: threading.Thread(target=kws_prepare, daemon=True).start()
     threading.Thread(target=kb_index, daemon=True).start()
     started = False
     last_chk = 0.0
@@ -1032,7 +1032,7 @@ def main():
         try:
             now = time.time()
             if not started:
-                r = str(Ears.start(AUDIO_DIR))
+                r = str(Ears.start(AUDIO_DIR)) if SW['micro'] else 'ok'
                 if r == 'ok':
                     started = True
                     log('micro ouvert : ' + str(Ears.info()))
@@ -1090,6 +1090,27 @@ def main():
         except Exception:
             w('service_err.txt', traceback.format_exc()[-300:])
             time.sleep(1)
+
+
+# ---------------- Interrupteurs de modeles : /sdcard/Niko/modeles.txt (une ligne par modele, ex. asr=0) ----------------
+SW = {'micro': True, 'vosk': True, 'asr': True, 'voix': True, 'kws': True}
+
+
+def lire_interrupteurs(chemin='/sdcard/Niko/modeles.txt'):
+    try:
+        with open(chemin, encoding='utf-8') as f:
+            for ligne in f:
+                ligne = ligne.split('#')[0].strip()
+                if '=' in ligne:
+                    k, v = [x.strip().lower() for x in ligne.split('=', 1)]
+                    if k in SW:
+                        SW[k] = v not in ('0', 'non', 'off', 'false')
+    except Exception:
+        pass
+    log('modeles: ' + ', '.join('%s=%d' % (k, int(SW[k])) for k in sorted(SW)))
+
+
+lire_interrupteurs()
 
 
 # ---------------- Voix Piper : prend le relais de la voix Android quand elle est prete ----------------
