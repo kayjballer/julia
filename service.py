@@ -758,7 +758,7 @@ def warmup():
 
 
 def ask(text):
-    msgs = [{'role': 'system', 'content': system_prompt() + ""}] + HIST[-4:] + [{'role': 'user', 'content': with_ctx(text)}]
+    msgs = [{'role': 'system', 'content': system_prompt() + ""}] + _hist_pret() + [{'role': 'user', 'content': with_ctx(text)}]
     body = json.dumps({'messages': msgs, 'max_tokens': MAX_TOKENS, 'temperature': 0.4, 'top_p': 0.85, 'top_k': 30,
                        'stream': True, 'cache_prompt': True}).encode()
     req = urllib.request.Request(LLM_URL, data=body, headers={'Content-Type': 'application/json'})
@@ -1197,8 +1197,50 @@ def system_prompt():
     d = time.localtime()
     return ("Tu es Niko, assistant local sur un téléphone. Réponds en français, direct et naturel, "
             "en 1 à 3 phrases, sans markdown. Si tu n'es pas sûr d'un fait, dis-le. "
-            "Date : %s %d %s %d, %s." % (jours[d.tm_wday], d.tm_mday, mois[d.tm_mon - 1], d.tm_year,
-                                         time.strftime('%H:%M', d)))
+            "Date : %s %d %s %d." % (jours[d.tm_wday], d.tm_mday, mois[d.tm_mon - 1], d.tm_year))
+
+
+# ---------------- Cache de prompt : prefixe stable (heure hors du prompt, historique qui grandit puis repart) ----------------
+HIST_MAX = 6          # messages gardes ; au-dela on repart sur le dernier echange (un tour plus lent, puis le cache reserve)
+KB_MAX_CAR = 200      # mode texte : taille max des notes ajoutees a la question
+
+
+def _hist_pret():
+    if SW['parole']:
+        return HIST[-4:]          # voix : comme avant
+    if len(HIST) > HIST_MAX:
+        del HIST[:-2]
+    return list(HIST)
+
+
+def kb_context(q):
+    try:
+        import kb
+        c = kb.context(q)
+    except Exception:
+        return ''
+    if not c:
+        return ''
+    if SW['parole']:
+        return '\n\nNotes enregistrees par ton utilisateur, a utiliser seulement si elles sont utiles a la question :\n' + c
+    lignes, total = [], 0
+    for l in str(c).strip('\n').split('\n'):
+        l = l[:KB_MAX_CAR]
+        if lignes and total + len(l) > KB_MAX_CAR:
+            break
+        lignes.append(l)
+        total += len(l) + 1
+    return "\n\nNotes de l'utilisateur (seulement si utiles) :\n" + '\n'.join(lignes)
+
+
+_with_ctx_base = with_ctx
+
+
+def with_ctx(text):
+    out = _with_ctx_base(text)
+    if not SW['parole'] and re.search(r'\bheure|\bmaintenant\b|\bminutes?\b', text, re.I):
+        out += ' (Il est %s.)' % time.strftime('%H:%M')
+    return out
 
 
 main()
