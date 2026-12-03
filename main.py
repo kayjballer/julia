@@ -209,6 +209,30 @@ class H(SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.split('?')[0] == '/api/hist':
+            import json, urllib.parse, memoire
+            out = {}
+            try:
+                if memoire._db is None:
+                    memoire.init_auto()
+                q = urllib.parse.parse_qs(self.path.partition('?')[2])
+                if 'new' in q:
+                    memoire.nouvelle_courante()
+                if 'del' in q:
+                    memoire.supprimer(int(q['del'][0]))
+                if 'id' in q:
+                    memoire.choisir(int(q['id'][0]))
+                cur = memoire.courante()
+                out = {'cur': cur, 'liste': memoire.liste(), 'messages': memoire.messages(cur)}
+            except Exception as e:
+                out = {'err': repr(e), 'liste': [], 'messages': []}
+            body = json.dumps(out).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.split('?')[0] == '/api/import':
             b = json.dumps({'ok': False}).encode()
             self.send_response(200)

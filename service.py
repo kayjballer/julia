@@ -6,6 +6,41 @@ DATA = os.environ.get('ANDROID_PRIVATE') or os.path.expanduser('~')
 
 # ---- réglages (en dur : Niko n'a pas d'écran de réglages) ----
 LLM_URL = 'http://127.0.0.1:8080/v1/chat/completions'
+import memoire
+try:
+    memoire.init_auto()
+except Exception:
+    pass
+CUR = {'did': None}
+
+
+def _mem():
+    try:
+        m = memoire.memoire_prompt()
+        return ('\n' + m) if m else ''
+    except Exception:
+        return ''
+
+
+def _sync():
+    try:
+        did = memoire.courante()
+        if did != CUR['did']:
+            CUR['did'] = did
+            HIST[:] = [{'role': m['role'], 'content': m['content']} for m in memoire.messages(did)][-12:]
+        return did
+    except Exception:
+        return None
+
+
+def _enregistrer(did, q, r):
+    try:
+        if did is not None:
+            memoire.ajouter(did, 'user', q)
+            memoire.ajouter(did, 'assistant', r)
+    except Exception:
+        pass
+
 ACTIVE_WINDOW = 15          # secondes pendant lesquelles Niko continue d'écouter sans qu'on redise son nom
 IDLE_RESET = 300            # secondes sans parler : Niko oublie la conversation
 MAX_TOKENS = 80
@@ -749,7 +784,7 @@ def warmup():
         return
     try:
         t0 = time.time()
-        msgs = [{'role': 'system', 'content': system_prompt() + ""}, {'role': 'user', 'content': 'Salut'}]
+        msgs = [{'role': 'system', 'content': system_prompt() + _mem()}, {'role': 'user', 'content': 'Salut'}]
         body = json.dumps({'messages': msgs, 'max_tokens': 1, 'cache_prompt': True}).encode()
         urllib.request.urlopen(urllib.request.Request(LLM_URL, data=body, headers={'Content-Type': 'application/json'}), timeout=300).read()
         log('llm: prechauffage %.1f s' % (time.time() - t0))
@@ -758,7 +793,20 @@ def warmup():
 
 
 def ask(text):
-    msgs = [{'role': 'system', 'content': system_prompt() + ""}] + _hist_pret() + [{'role': 'user', 'content': with_ctx(text)}]
+    did = _sync()
+    f = memoire.detecter_retiens(text)
+    if f:
+        try:
+            memoire.retenir(f)
+            rep = "C'est noté."
+        except Exception:
+            rep = "Je n'ai pas pu l'enregistrer."
+        push_state(said=rep)
+        HIST.extend([{'role': 'user', 'content': text}, {'role': 'assistant', 'content': rep}])
+        del HIST[:-12]
+        _enregistrer(did, text, rep)
+        return rep, False
+    msgs = [{'role': 'system', 'content': system_prompt() + _mem()}] + _hist_pret() + [{'role': 'user', 'content': with_ctx(text)}]
     body = json.dumps({'messages': msgs, 'max_tokens': MAX_TOKENS, 'temperature': 0.4, 'top_p': 0.85, 'top_k': 30, 'repeat_penalty': 1.1,
                        'stream': True, 'cache_prompt': True}).encode()
     req = urllib.request.Request(LLM_URL, data=body, headers={'Content-Type': 'application/json'})
@@ -817,6 +865,7 @@ def ask(text):
     if full:
         HIST.extend([{'role': 'user', 'content': text}, {'role': 'assistant', 'content': full}])
         del HIST[:-12]
+        _enregistrer(did, text, full)
     return full, spoken
 
 
@@ -928,7 +977,7 @@ def handle_inner(info):
         log('vosk: ' + traceback.format_exc()[-200:])
         push_state(phase='veille', awake=awake(), force=True)
         return
-    shown = ('Niko, ' + cmd) if (called and cmd) else (cmd or 'Niko')
+    shown = (cmd or 'Niko')
     push_state(heard=shown, said='', awake=True, force=True)
     log('  -> pour Niko : "%s"' % cmd)
     if time.time() - S['last_talk'] > IDLE_RESET:
