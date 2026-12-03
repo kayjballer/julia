@@ -8,7 +8,7 @@ DATA = os.environ.get('ANDROID_PRIVATE') or os.path.expanduser('~')
 LLM_URL = 'http://127.0.0.1:8080/v1/chat/completions'
 ACTIVE_WINDOW = 15          # secondes pendant lesquelles Niko continue d'écouter sans qu'on redise son nom
 IDLE_RESET = 300            # secondes sans parler : Niko oublie la conversation
-MAX_TOKENS = 100
+MAX_TOKENS = 80
 WAKE = ('niko', 'nico', 'nikko', 'nicko', 'niquo', 'nigo', 'miko')
 GREET = ('dis', 'salut', 'hey', 'hé', 'he', 'ok', 'oh', 'ho', 'bonjour', 'coucou', 'ben', 'eh')
 STOP = ('stop', 'tais toi', 'silence', 'ca suffit', 'arrete', 'arrete toi', 'ferme la')
@@ -759,7 +759,7 @@ def warmup():
 
 def ask(text):
     msgs = [{'role': 'system', 'content': system_prompt() + ""}] + _hist_pret() + [{'role': 'user', 'content': with_ctx(text)}]
-    body = json.dumps({'messages': msgs, 'max_tokens': MAX_TOKENS, 'temperature': 0.4, 'top_p': 0.85, 'top_k': 30,
+    body = json.dumps({'messages': msgs, 'max_tokens': MAX_TOKENS, 'temperature': 0.4, 'top_p': 0.85, 'top_k': 30, 'repeat_penalty': 1.1,
                        'stream': True, 'cache_prompt': True}).encode()
     req = urllib.request.Request(LLM_URL, data=body, headers={'Content-Type': 'application/json'})
     log('llm: prompt %d car., %d messages' % (len(body), len(msgs)))
@@ -1195,8 +1195,17 @@ def system_prompt():
     mois = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre',
             'novembre', 'décembre']
     d = time.localtime()
-    return ("Tu es Niko, assistant local sur un téléphone. Réponds en français, direct et naturel, "
-            "en 1 à 3 phrases, sans markdown. Si tu n'es pas sûr d'un fait, dis-le. "
+    return ("Tu es Niko, assistant local sur un téléphone.\n"
+            "Règles strictes :\n"
+            "1. Réponds en français, en 1 à 2 phrases courtes, sans introduction.\n"
+            "2. Ne dis jamais ton prénom et ne te présente pas.\n"
+            "3. Ne pose pas de question en retour, sauf si c'est indispensable.\n"
+            "4. Si tu ne sais pas ou n'es pas sûr, réponds : Je ne sais pas.\n"
+            "5. N'invente jamais un fait, un chiffre ou une source.\n"
+            "6. Pas de liste, pas de markdown, pas d'emoji.\n"
+            "Exemples : si on te demande la capitale du Sénégal, tu réponds : Dakar. "
+            "Si on te demande le score d'un match que tu ne connais pas, tu réponds : Je ne sais pas. "
+            "Si on te dit salut, tu réponds : Salut, je t'écoute.\n"
             "Date : %s %d %s %d." % (jours[d.tm_wday], d.tm_mday, mois[d.tm_mon - 1], d.tm_year))
 
 
