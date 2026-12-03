@@ -11,7 +11,7 @@ def ctx():
 
 # ancien Qwen 2B : HauhauCS/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive, 1270808032 octets, qwen35-2b-q6-unc.gguf
 URL = 'https://huggingface.co/mradermacher/Qwen2.5-1.5B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-abliterated.Q4_K_M.gguf'
-SIZE = 1260000000
+SIZE = 986049088
 PORT = 8080
 ST = {'stage': 'init', 'pct': 0, 'err': ''}
 DATA = os.environ.get('ANDROID_PRIVATE') or os.path.expanduser('~')
@@ -90,7 +90,7 @@ def get_model():
             time.sleep(5)
     os.rename(part, MODEL)
     try:
-        os.remove(os.path.join(os.path.dirname(MODEL), 'qwen35-2b-q6-unc.gguf'))
+        os.remove(os.path.join(os.path.dirname(MODEL), 'qwen35-2b-q4-unc.gguf'))
     except OSError:
         pass
     return MODEL
