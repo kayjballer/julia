@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, phase-a, niko-gemma1b ]
+    branches: [ main, phase-a, niko-gemma1b, niko-propre ]
   workflow_dispatch:
 
 jobs:
@@ -34,6 +34,16 @@ jobs:
       run: |
         pip install --upgrade pip
         pip install buildozer "cython<3.0"
+
+    - name: Preparer le SDK Android (build-tools stable)
+      run: |
+        SDK=$HOME/.buildozer/android/platform/android-sdk
+        mkdir -p $SDK/cmdline-tools
+        curl -sSL -o /tmp/cmd.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+        unzip -q /tmp/cmd.zip -d /tmp/cmd
+        mv /tmp/cmd/cmdline-tools $SDK/cmdline-tools/latest
+        yes | $SDK/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK --licenses > /dev/null || true
+        $SDK/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK "platform-tools" "build-tools;34.0.0" "platforms;android-33"
 
     - name: Restaurer la cle de signature
       env:
