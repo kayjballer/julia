@@ -35,15 +35,25 @@ jobs:
         pip install --upgrade pip
         pip install buildozer "cython<3.0"
 
-    - name: Preparer le SDK Android (build-tools stable)
+    - name: Preparer le SDK Android (filtre des versions rc)
       run: |
         SDK=$HOME/.buildozer/android/platform/android-sdk
-        mkdir -p $SDK/cmdline-tools
+        mkdir -p $SDK
         curl -sSL -o /tmp/cmd.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
         unzip -q /tmp/cmd.zip -d /tmp/cmd
-        mv /tmp/cmd/cmdline-tools $SDK/cmdline-tools/latest
-        yes | $SDK/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK --licenses > /dev/null || true
-        $SDK/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK "platform-tools" "build-tools;34.0.0" "platforms;android-33"
+        mv /tmp/cmd/cmdline-tools $SDK/tools
+        mv $SDK/tools/bin/sdkmanager $SDK/tools/bin/sdkmanager.real
+        cat > $SDK/tools/bin/sdkmanager <<'WRAP'
+        #!/bin/bash
+        REAL="$(dirname "$0")/sdkmanager.real"
+        if printf '%s\n' "$@" | grep -q -e '--list'; then
+          "$REAL" "$@" | grep -v -i -E 'rc[0-9]'
+        else
+          exec "$REAL" "$@"
+        fi
+        WRAP
+        chmod +x $SDK/tools/bin/sdkmanager
+        yes | $SDK/tools/bin/sdkmanager.real --sdk_root=$SDK --licenses > /dev/null || true
 
     - name: Restaurer la cle de signature
       env:
