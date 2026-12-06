@@ -29,6 +29,7 @@ def log(m):
 
 
 def start_service():
+    return  # le cerveau tourne dans l'appli (plus de service Android)
     if SVC['started']:
         return
     try:
@@ -90,7 +91,8 @@ def debug_text():
         '--- service_info', tail('service_info.txt', 3),
         '--- service_err', tail('service_err.txt', 6),
         '--- niko.log', tail('niko.log', 30),
-        '--- main.log', tail('main.log', 8)])
+        '--- main.log', tail('main.log', 8),
+        '--- llama.log', tail('llama.log', 12)])
 
 
 IMPORT = {'bound': False}
@@ -314,6 +316,8 @@ if not os.environ.get('JULIA_NOSERVER'):
         ask_permissions()
         try:
             import brain      # télécharge le modèle si besoin ; le service lance ensuite Qwen
+            threading.Thread(target=lambda: __import__('service'), daemon=True).start()
+            __import__('time').sleep(1)
             threading.Thread(target=brain.ensure, daemon=True).start()
         except Exception as e:
             log('brain: ' + repr(e))

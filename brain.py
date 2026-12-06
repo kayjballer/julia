@@ -197,7 +197,19 @@ def start_emb():
     pass   # Niko : ni embeddings ni Whisper
 
 
+_ENS_LOCK = threading.Lock()
+
+
 def ensure():
+    if not _ENS_LOCK.acquire(False):
+        return
+    try:
+        _ensure_once()
+    finally:
+        _ENS_LOCK.release()
+
+
+def _ensure_once():
     if alive():
         ST['stage'] = 'ready'
         start_emb()

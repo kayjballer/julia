@@ -2,6 +2,18 @@
 import os, time, json, re, threading, traceback, unicodedata, urllib.request
 import router
 os.environ['JULIA_SVC'] = '1'
+
+
+def _svc_ctx():
+    # contexte Android : celui du service s'il existe, sinon celui de l'appli
+    try:
+        c = PythonService.mService
+        if c is not None:
+            return c
+    except Exception:
+        pass
+    from android import mActivity
+    return mActivity
 DATA = os.environ.get('ANDROID_PRIVATE') or os.path.expanduser('~')
 
 # ---- réglages (en dur : Niko n'a pas d'écran de réglages) ----
@@ -223,7 +235,7 @@ def tts_make():
     def make():
         init = _Init()
         TTS['keep'].append(init)
-        TTS['eng'] = TextToSpeech(PythonService.mService, init)
+        TTS['eng'] = TextToSpeech(_svc_ctx(), init)
     r = _Run(make)
     TTS['keep'].append(r)
     Handler(Looper.getMainLooper()).post(r)
@@ -505,7 +517,7 @@ def asr_have():
 
 def asr_on_wifi():
     try:
-        cm = PythonService.mService.getSystemService('connectivity')
+        cm = _svc_ctx().getSystemService('connectivity')
         caps = cm.getNetworkCapabilities(cm.getActiveNetwork())
         return bool(caps.hasTransport(1))
     except Exception:
@@ -1044,7 +1056,7 @@ def handle_inner(info):
 def exit_reasons():
     """Pourquoi le service precedent s'est arrete (Android garde l'historique)."""
     try:
-        ctx = PythonService.mService
+        ctx = _svc_ctx()
         am = ctx.getSystemService('activity')
         lst = am.getHistoricalProcessExitReasons(ctx.getPackageName(), 0, 4)
         for i in range(lst.size()):
