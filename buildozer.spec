@@ -20,7 +20,6 @@ android.accept_sdk_license = True
 p4a.branch = develop
 p4a.bootstrap = webview
 p4a.port = 5000
-services = julia:service.py:foreground:sticky:foregroundServiceType=microphone
 
 [buildozer]
 log_level = 2
