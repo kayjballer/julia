@@ -159,7 +159,7 @@ def guard():
             if brain is None:
                 G['ready'], G['status'] = False, 'cerveau absent'
             elif not model_ready():
-                G['ready'], G['status'] = False, 'telechargement du modele'
+                G['ready'], G['status'] = False, 'telechargement du modele %d%%' % brain.ST.get('pct', 0)
             else:
                 now = time.time()
                 up = bool(llama_pid(8080)) or brain.alive()

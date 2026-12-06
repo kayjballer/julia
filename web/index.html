@@ -68,7 +68,7 @@ function sonder() {
   fetch('/api/state', { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(afficher)
-    .catch(function () { $('etat').textContent = 'service injoignable'; })
+    .catch(function (e) { $('etat').textContent = 'service injoignable : ' + e; })
     .then(function () { setTimeout(sonder, 500); });
 }
 
